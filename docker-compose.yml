@@ -2,7 +2,7 @@
 # plugin and the MCP server in HTTP mode on http://localhost:8080/mcp.
 services:
   opensearch:
-    image: opensearchproject/opensearch:2.19.3
+    image: opensearchproject/opensearch:3.10.1
     environment:
       discovery.type: single-node
       DISABLE_SECURITY_PLUGIN: "true"
