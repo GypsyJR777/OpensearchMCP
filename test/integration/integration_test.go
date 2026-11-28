@@ -7,6 +7,7 @@
 package integration
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -200,6 +201,71 @@ func TestAllowlistAgainstRealCluster(t *testing.T) {
 	if text, isErr := callRaw(t, cs, "search", map[string]any{"index": "*"}); !isErr {
 		t.Errorf("search on * should be denied: %s", text)
 	}
+}
+
+func TestAllowlistAliasesAgainstRealCluster(t *testing.T) {
+	p := fmt.Sprintf("mcp-al-%d", time.Now().UnixNano())
+	admin := adminClient(t)
+	setup := []opensearch.Request{
+		{Method: "PUT", Path: "/" + p + "-allowed-1"},
+		{Method: "PUT", Path: "/" + p + "-secret-1"},
+		{Method: "POST", Path: "/_aliases", Body: map[string]any{"actions": []any{
+			map[string]any{"add": map[string]any{"index": p + "-secret-1", "alias": p + "-allowed-alias"}},
+			map[string]any{"add": map[string]any{"index": p + "-allowed-1", "alias": p + "-allowed-ok"}},
+		}}},
+		{Method: "PUT", Path: "/_index_template/" + p, Body: map[string]any{
+			"index_patterns": []string{p + "-allowed-ds*"},
+			"data_stream":    map[string]any{},
+		}},
+		{Method: "PUT", Path: "/_data_stream/" + p + "-allowed-ds"},
+	}
+	t.Cleanup(func() {
+		ctx := context.Background()
+		_, _ = admin.Do(ctx, opensearch.Request{Method: "DELETE", Path: "/_data_stream/" + p + "-allowed-ds"})
+		_, _ = admin.Do(ctx, opensearch.Request{Method: "DELETE", Path: "/_index_template/" + p})
+		_, _ = admin.Do(ctx, opensearch.Request{Method: "DELETE", Path: "/" + p + "-allowed-1," + p + "-secret-1"})
+	})
+	for _, r := range setup {
+		if _, err := admin.Do(t.Context(), r); err != nil {
+			t.Fatalf("setup %s %s: %v", r.Method, r.Path, err)
+		}
+	}
+
+	cs := session(t, []string{p + "-allowed-*"})
+
+	for _, index := range []string{p + "-allowed-1", p + "-allowed-ok", p + "-allowed-ds"} {
+		if text, isErr := callRaw(t, cs, "search", map[string]any{"index": index}); isErr {
+			t.Errorf("search %s should be allowed: %s", index, text)
+		}
+	}
+	for _, tc := range []struct{ tool, index string }{
+		{"search", p + "-allowed-alias"},
+		// The wildcard also matches the alias that points to the secret index.
+		{"search", p + "-allowed-*"},
+		{"get_mapping", p + "-allowed-alias"},
+		{"get_index", p + "-allowed-alias"},
+	} {
+		text, isErr := callRaw(t, cs, tc.tool, map[string]any{"index": tc.index})
+		if !isErr || !strings.Contains(text, p+"-secret-1") {
+			t.Errorf("%s %s should be denied because of %s-secret-1: %s", tc.tool, tc.index, p, text)
+		}
+	}
+}
+
+// adminClient talks to OpenSearch directly, bypassing the MCP tools, for test
+// setup that the tools intentionally cannot do.
+func adminClient(t *testing.T) *opensearch.Client {
+	t.Helper()
+	addr := os.Getenv("OPENSEARCH_URL")
+	if addr == "" {
+		t.Skip("OPENSEARCH_URL is not set")
+	}
+	c, err := opensearch.New(&config.Config{Addresses: []string{addr}, RequestTimeout: 10 * time.Second, MaxResponseBytes: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
 }
 
 func containsRow(rows []any, key, want string) bool {

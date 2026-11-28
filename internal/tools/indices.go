@@ -63,7 +63,7 @@ func registerIndices(s *mcp.Server, d *Deps) {
 		Description: "Get field mappings (field names and types) of an index. Use it before writing queries to learn the schema.",
 		Annotations: readOnly("Get mapping"),
 	}, func(ctx context.Context, in indexInput) (any, error) {
-		expr, err := d.Policy.Expression(in.Index)
+		expr, err := d.indexExpression(ctx, in.Index)
 		if err != nil {
 			return nil, err
 		}
@@ -75,7 +75,7 @@ func registerIndices(s *mcp.Server, d *Deps) {
 		Description: "Get full index definition: aliases, mappings and settings (flattened).",
 		Annotations: readOnly("Get index"),
 	}, func(ctx context.Context, in indexInput) (any, error) {
-		expr, err := d.Policy.Expression(in.Index)
+		expr, err := d.indexExpression(ctx, in.Index)
 		if err != nil {
 			return nil, err
 		}

@@ -30,6 +30,8 @@ func (p *Policy) Restricted() bool {
 // could expand to: "logs-2024*" is covered by "logs-*", but "*" is not. This
 // holds because the part's own '*' is matched as a literal character, and an
 // allowlist '*' that absorbs it absorbs any expansion as well.
+//
+// Only names are checked here; aliases are covered by CheckResolved.
 func (p *Policy) Expression(expr string) (string, error) {
 	parts, err := splitExpression(expr)
 	if err != nil {

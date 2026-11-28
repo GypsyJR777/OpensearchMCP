@@ -42,7 +42,7 @@ func registerDocuments(s *mcp.Server, d *Deps) {
 		Description: "Get a single document by index and ID.",
 		Annotations: readOnly("Get document"),
 	}, func(ctx context.Context, in getDocumentInput) (any, error) {
-		index, err := d.Policy.Concrete(in.Index)
+		index, err := d.concreteIndex(ctx, in.Index)
 		if err != nil {
 			return nil, err
 		}
@@ -64,7 +64,7 @@ func registerWrite(s *mcp.Server, d *Deps) {
 		Description: "Create or replace a document. Without an ID a new document is created with a generated ID.",
 		Annotations: mutating("Index document", true, false),
 	}, func(ctx context.Context, in indexDocumentInput) (any, error) {
-		index, err := d.Policy.Concrete(in.Index)
+		index, err := d.concreteIndex(ctx, in.Index)
 		if err != nil {
 			return nil, err
 		}
@@ -86,7 +86,7 @@ func registerWrite(s *mcp.Server, d *Deps) {
 		Description: "Delete a single document by index and ID.",
 		Annotations: mutating("Delete document", true, true),
 	}, func(ctx context.Context, in deleteDocumentInput) (any, error) {
-		index, err := d.Policy.Concrete(in.Index)
+		index, err := d.concreteIndex(ctx, in.Index)
 		if err != nil {
 			return nil, err
 		}
@@ -102,7 +102,7 @@ func registerWrite(s *mcp.Server, d *Deps) {
 		Description: "Create a new index with optional settings, mappings and aliases. Fails if the index already exists.",
 		Annotations: mutating("Create index", false, false),
 	}, func(ctx context.Context, in createIndexInput) (any, error) {
-		index, err := d.Policy.Concrete(in.Index)
+		index, err := d.concreteIndex(ctx, in.Index)
 		if err != nil {
 			return nil, err
 		}
