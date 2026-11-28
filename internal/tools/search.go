@@ -32,7 +32,7 @@ func registerSearch(s *mcp.Server, d *Deps) {
 			defaultSearchSize, d.MaxSearchSize),
 		Annotations: readOnly("Search"),
 	}, func(ctx context.Context, in searchInput) (any, error) {
-		expr, err := d.Policy.Expression(in.Index)
+		expr, err := d.indexExpression(ctx, in.Index)
 		if err != nil {
 			return nil, err
 		}
@@ -48,7 +48,7 @@ func registerSearch(s *mcp.Server, d *Deps) {
 		Description: "Count documents matching an optional Query DSL query.",
 		Annotations: readOnly("Count"),
 	}, func(ctx context.Context, in countInput) (any, error) {
-		expr, err := d.Policy.Expression(in.Index)
+		expr, err := d.indexExpression(ctx, in.Index)
 		if err != nil {
 			return nil, err
 		}

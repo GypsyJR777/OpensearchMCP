@@ -15,14 +15,27 @@ import (
 	"github.com/GypsyJR777/OpensearchMCP/internal/policy"
 )
 
-// fakeBackend records requests and replies with a canned response.
+// fakeBackend records requests and replies with a canned response. routes and
+// failures override it for requests whose path starts with the given prefix.
 type fakeBackend struct {
 	reqs     []opensearch.Request
 	response string
+	routes   map[string]string
+	failures map[string]error
 }
 
 func (f *fakeBackend) Do(_ context.Context, r opensearch.Request) (json.RawMessage, error) {
 	f.reqs = append(f.reqs, r)
+	for prefix, err := range f.failures {
+		if strings.HasPrefix(r.Path, prefix) {
+			return nil, err
+		}
+	}
+	for prefix, resp := range f.routes {
+		if strings.HasPrefix(r.Path, prefix) {
+			return json.RawMessage(resp), nil
+		}
+	}
 	if f.response == "" {
 		return json.RawMessage(`{}`), nil
 	}
@@ -244,5 +257,83 @@ func TestSearchBodyIsNotMutated(t *testing.T) {
 	}
 	if _, err := searchBody(map[string]any{"size": 1.5}, 100); err == nil {
 		t.Error("fractional size should be rejected")
+	}
+}
+
+func (f *fakeBackend) paths() []string {
+	var out []string
+	for _, r := range f.reqs {
+		out = append(out, r.Method+" "+r.Path)
+	}
+	return out
+}
+
+func TestAllowlistChecksIndicesBehindAliases(t *testing.T) {
+	const aliasToSecret = `{"indices":[],"aliases":[{"name":"logs-alias","indices":["secret"]}],"data_streams":[]}`
+	b := &fakeBackend{routes: map[string]string{"/_resolve/index/": aliasToSecret}}
+	cs := connect(t, &Deps{Backend: b, ReadOnly: false, Policy: policy.New([]string{"logs-*"})})
+
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"search", map[string]any{"index": "logs-alias"}},
+		{"search", map[string]any{"index": "logs-*"}},
+		{"count", map[string]any{"index": "logs-alias"}},
+		{"get_mapping", map[string]any{"index": "logs-alias"}},
+		{"get_index", map[string]any{"index": "logs-alias"}},
+		{"cluster_health", map[string]any{"index": "logs-alias", "level": "indices"}},
+		{"get_document", map[string]any{"index": "logs-alias", "id": "1"}},
+		{"index_document", map[string]any{"index": "logs-alias", "document": map[string]any{"a": 1}}},
+		{"delete_document", map[string]any{"index": "logs-alias", "id": "1"}},
+	} {
+		b.reqs = nil
+		out, isErr := call(t, cs, tc.tool, tc.args)
+		if !isErr || !strings.Contains(out, `"secret"`) {
+			t.Errorf("%s(%v) should be denied because of secret, got isErr=%v %s", tc.tool, tc.args, isErr, out)
+		}
+		if got := b.paths(); len(got) != 1 || !strings.HasPrefix(got[0], "GET /_resolve/index/") {
+			t.Errorf("%s: only the _resolve request may reach the backend, got %v", tc.tool, got)
+		}
+	}
+}
+
+func TestAllowlistResolveRequest(t *testing.T) {
+	b := &fakeBackend{}
+	cs := connect(t, &Deps{Backend: b, ReadOnly: true, Policy: policy.New([]string{"logs-*"})})
+
+	if out, isErr := call(t, cs, "search", map[string]any{"index": "logs-a, logs-b*"}); isErr {
+		t.Fatal(out)
+	}
+	if got := b.paths(); !slices.Equal(got, []string{"GET /_resolve/index/logs-a,logs-b*", "POST /logs-a,logs-b*/_search"}) {
+		t.Errorf("requests = %v", got)
+	}
+	if q := b.reqs[0].Query.Get("expand_wildcards"); q != "all" {
+		t.Errorf("expand_wildcards = %q, want all", q)
+	}
+}
+
+func TestAllowlistFailsClosedWhenResolveFails(t *testing.T) {
+	b := &fakeBackend{failures: map[string]error{"/_resolve/index/": &opensearch.StatusError{StatusCode: 403, Body: "no permission"}}}
+	cs := connect(t, &Deps{Backend: b, ReadOnly: true, Policy: policy.New([]string{"logs-*"})})
+
+	out, isErr := call(t, cs, "search", map[string]any{"index": "logs-a"})
+	if !isErr || !strings.Contains(out, "403") {
+		t.Errorf("expected denial with the resolve error, got isErr=%v %s", isErr, out)
+	}
+	if len(b.reqs) != 1 {
+		t.Errorf("search must not run after a failed resolve: %v", b.paths())
+	}
+}
+
+func TestNoResolveWithoutAllowlist(t *testing.T) {
+	b := &fakeBackend{}
+	cs := connect(t, &Deps{Backend: b, ReadOnly: true})
+
+	if out, isErr := call(t, cs, "search", map[string]any{"index": "anything"}); isErr {
+		t.Fatal(out)
+	}
+	if got := b.paths(); !slices.Equal(got, []string{"POST /anything/_search"}) {
+		t.Errorf("requests = %v, want only the search", got)
 	}
 }

@@ -32,7 +32,7 @@ func registerCluster(s *mcp.Server, d *Deps) {
 	}, func(ctx context.Context, in clusterHealthInput) (any, error) {
 		path := "/_cluster/health"
 		if in.Index != "" {
-			expr, err := d.Policy.Expression(in.Index)
+			expr, err := d.indexExpression(ctx, in.Index)
 			if err != nil {
 				return nil, err
 			}
