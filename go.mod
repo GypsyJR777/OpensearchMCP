@@ -3,7 +3,7 @@ module github.com/GypsyJR777/OpensearchMCP
 go 1.26.0
 
 require (
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/opensearch-project/opensearch-go/v4 v4.8.2
 )
 
